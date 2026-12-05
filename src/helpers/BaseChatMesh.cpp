@@ -362,12 +362,23 @@ bool BaseChatMesh::onPeerPathRecv(mesh::Packet* packet, int sender_idx, const ui
 }
 
 bool BaseChatMesh::onContactPathRecv(ContactInfo& from, uint8_t* in_path, uint8_t in_path_len, uint8_t* out_path, uint8_t out_path_len, uint8_t extra_type, uint8_t* extra, uint8_t extra_len) {
-  // NOTE: default impl, we just replace the current 'out_path' regardless, whenever sender sends us a new out_path.
-  // FUTURE: could store multiple out_paths per contact, and try to find which is the 'best'(?)
-  from.out_path_len = mesh::Packet::copyPath(from.out_path, out_path, out_path_len);  // store a copy of path, for sendDirect()
-  from.lastmod = getRTCClock()->getCurrentTime();
+  // A path that was learned moments ago is not replaced by a longer one (eg. a later copy of a flood that
+  // came the long way round, see #3940). Paths of equal or fewer hops, or any path once the hold window has
+  // passed, still replace it. A failed direct send resets out_path, which also lifts the hold.
+  bool keep_current = from.out_path_len != OUT_PATH_UNKNOWN
+      && (out_path_len & 63) > (from.out_path_len & 63)
+      && isRecentPathUpdate(from);
 
-  onContactPathUpdated(from);
+  if (!keep_current) {
+    from.out_path_len = mesh::Packet::copyPath(from.out_path, out_path, out_path_len);  // store a copy of path, for sendDirect()
+    from.lastmod = getRTCClock()->getCurrentTime();
+    noteRecentPathUpdate(from);
+
+    onContactPathUpdated(from);
+  } else {
+    MESH_DEBUG_PRINTLN("onContactPathRecv: kept %d-hop path, ignored newer %d-hop path",
+                       (uint32_t)(from.out_path_len & 63), (uint32_t)(out_path_len & 63));
+  }
 
   if (extra_type == PAYLOAD_TYPE_ACK && extra_len >= 4) {
     // also got an encoded ACK!
@@ -378,6 +389,33 @@ bool BaseChatMesh::onContactPathRecv(ContactInfo& from, uint8_t* in_path, uint8_
     onContactResponse(from, extra, extra_len);
   }
   return true;  // send reciprocal path if necessary
+}
+
+bool BaseChatMesh::isRecentPathUpdate(const ContactInfo& contact) const {
+  for (int i = 0; i < RECENT_PATH_SLOTS; i++) {
+    const RecentPathUpdate& r = recent_path_updates[i];
+    if (r.hold_until != 0 && memcmp(r.pub_key_prefix, contact.id.pub_key, sizeof(r.pub_key_prefix)) == 0) {
+      return !millisHasNowPassed(r.hold_until);
+    }
+  }
+  return false;
+}
+
+void BaseChatMesh::noteRecentPathUpdate(const ContactInfo& contact) {
+  RecentPathUpdate* slot = NULL;
+  for (int i = 0; i < RECENT_PATH_SLOTS; i++) {   // re-use this contact's slot, if any
+    if (memcmp(recent_path_updates[i].pub_key_prefix, contact.id.pub_key, sizeof(slot->pub_key_prefix)) == 0) {
+      slot = &recent_path_updates[i];
+      break;
+    }
+  }
+  if (slot == NULL) {
+    slot = &recent_path_updates[next_recent_path_slot];
+    next_recent_path_slot = (next_recent_path_slot + 1) % RECENT_PATH_SLOTS;
+  }
+  memcpy(slot->pub_key_prefix, contact.id.pub_key, sizeof(slot->pub_key_prefix));
+  slot->hold_until = futureMillis(PATH_UPDATE_HOLD_MILLIS);
+  if (slot->hold_until == 0) slot->hold_until = 1;   // 0 marks an unused slot
 }
 
 void BaseChatMesh::onAckRecv(mesh::Packet* packet, uint32_t ack_crc) {

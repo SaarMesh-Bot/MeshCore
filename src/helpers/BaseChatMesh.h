@@ -57,6 +57,13 @@ struct ConnectionInfo {
 /**
  *  \brief  abstract Mesh class for common 'chat' client
  */
+#ifndef PATH_UPDATE_HOLD_MILLIS
+  #define PATH_UPDATE_HOLD_MILLIS  10000   // a longer path will not replace a just-learned one within this window
+#endif
+#ifndef RECENT_PATH_SLOTS
+  #define RECENT_PATH_SLOTS  4
+#endif
+
 class BaseChatMesh : public mesh::Mesh {
 
   friend class ContactsIterator;
@@ -74,6 +81,16 @@ class BaseChatMesh : public mesh::Mesh {
   uint8_t temp_buf[MAX_TRANS_UNIT];
   ConnectionInfo connections[MAX_CONNECTIONS];
 
+  // recently learned out_paths, so a longer path arriving shortly after cannot replace a shorter one
+  struct RecentPathUpdate {
+    uint8_t pub_key_prefix[4];
+    unsigned long hold_until;
+  };
+  RecentPathUpdate recent_path_updates[RECENT_PATH_SLOTS];
+  int next_recent_path_slot;
+  bool isRecentPathUpdate(const ContactInfo& contact) const;
+  void noteRecentPathUpdate(const ContactInfo& contact);
+
   mesh::Packet* composeMsgPacket(const ContactInfo& recipient, uint32_t timestamp, uint8_t attempt, const char *text, uint32_t& expected_ack);
   void sendAckTo(const ContactInfo& dest, const uint8_t* ack_hash, uint8_t ack_len=4);
 
@@ -90,6 +107,8 @@ protected:
     txt_send_timeout = 0;
     _pendingLoopback = NULL;
     memset(connections, 0, sizeof(connections));
+    memset(recent_path_updates, 0, sizeof(recent_path_updates));
+    next_recent_path_slot = 0;
   }
 
   void bootstrapRTCfromContacts();

@@ -60,6 +60,12 @@ struct ConnectionInfo {
 #ifndef PATH_UPDATE_HOLD_MILLIS
   #define PATH_UPDATE_HOLD_MILLIS  10000   // a longer path will not replace a just-learned one within this window
 #endif
+#ifndef PATH_COLLECT_MILLIS
+  #define PATH_COLLECT_MILLIS  0   // >0: wait this long for more flood copies, then return the best path (0 = off)
+#endif
+#ifndef PATH_WEAK_LINK_SNR
+  #define PATH_WEAK_LINK_SNR  -7.0f   // a last hop weaker than this counts as one extra hop
+#endif
 #ifndef RECENT_PATH_SLOTS
   #define RECENT_PATH_SLOTS  4
 #endif
@@ -88,6 +94,24 @@ class BaseChatMesh : public mesh::Mesh {
   };
   RecentPathUpdate recent_path_updates[RECENT_PATH_SLOTS];
   int next_recent_path_slot;
+  // a flood message's path return is held back for PATH_COLLECT_MILLIS, so later copies with a better path can win
+  struct PendingPathReturn {
+    bool active;
+    uint8_t pub_key[PUB_KEY_SIZE];
+    uint8_t pkt_hash[MAX_HASH_SIZE];
+    uint8_t path[MAX_PATH_SIZE];
+    uint8_t path_len;
+    int score;
+    uint8_t extra_type;
+    uint8_t extra[6];
+    uint8_t extra_len;
+    unsigned long send_at;
+  };
+  PendingPathReturn pending_path;
+  static int pathScore(const mesh::Packet* packet);
+  bool deferPathReturn(const ContactInfo& from, const mesh::Packet* packet, uint8_t extra_type, const uint8_t* extra, uint8_t extra_len);
+  void flushPendingPathReturn();
+
   bool isRecentPathUpdate(const ContactInfo& contact) const;
   void noteRecentPathUpdate(const ContactInfo& contact);
 
@@ -109,6 +133,7 @@ protected:
     memset(connections, 0, sizeof(connections));
     memset(recent_path_updates, 0, sizeof(recent_path_updates));
     next_recent_path_slot = 0;
+    memset(&pending_path, 0, sizeof(pending_path));
   }
 
   void bootstrapRTCfromContacts();
@@ -159,6 +184,7 @@ protected:
   void onPeerDataRecv(mesh::Packet* packet, uint8_t type, int sender_idx, const uint8_t* secret, uint8_t* data, size_t len) override;
   bool onPeerPathRecv(mesh::Packet* packet, int sender_idx, const uint8_t* secret, uint8_t* path, uint8_t path_len, uint8_t extra_type, uint8_t* extra, uint8_t extra_len) override;
   void onAckRecv(mesh::Packet* packet, uint32_t ack_crc) override;
+  void onFloodDuplicateRecv(mesh::Packet* packet) override;
 #ifdef MAX_GROUP_CHANNELS
   int searchChannelsByHash(const uint8_t* hash, mesh::GroupChannel channels[], int max_matches) override;
 #endif

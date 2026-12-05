@@ -259,9 +259,11 @@ void BaseChatMesh::onPeerDataRecv(mesh::Packet* packet, uint8_t type, int sender
 
       if (packet->isRouteFlood()) {
         // let this sender know path TO here, so they can use sendDirect(), and ALSO encode the ACK
-        mesh::Packet* path = createPathReturn(from.id, secret, packet->path, packet->path_len,
-                                                PAYLOAD_TYPE_ACK, (uint8_t *) &ack_hash, 6);
-        if (path) sendFloodScoped(from, path, TXT_ACK_DELAY);
+        if (!deferPathReturn(from, packet, PAYLOAD_TYPE_ACK, ack_hash, 6)) {
+          mesh::Packet* path = createPathReturn(from.id, secret, packet->path, packet->path_len,
+                                                  PAYLOAD_TYPE_ACK, (uint8_t *) &ack_hash, 6);
+          if (path) sendFloodScoped(from, path, TXT_ACK_DELAY);
+        }
       } else {
         sendAckTo(from, ack_hash, 6);
       }
@@ -310,9 +312,11 @@ void BaseChatMesh::onPeerDataRecv(mesh::Packet* packet, uint8_t type, int sender
 
       if (packet->isRouteFlood()) {
         // let this sender know path TO here, so they can use sendDirect(), and ALSO encode the ACK
-        mesh::Packet* path = createPathReturn(from.id, secret, packet->path, packet->path_len,
-                                                PAYLOAD_TYPE_ACK, (uint8_t *) &ack_hash, 4);
-        if (path) sendFloodScoped(from, path, TXT_ACK_DELAY);
+        if (!deferPathReturn(from, packet, PAYLOAD_TYPE_ACK, (uint8_t *) &ack_hash, 4)) {
+          mesh::Packet* path = createPathReturn(from.id, secret, packet->path, packet->path_len,
+                                                  PAYLOAD_TYPE_ACK, (uint8_t *) &ack_hash, 4);
+          if (path) sendFloodScoped(from, path, TXT_ACK_DELAY);
+        }
       } else {
         sendAckTo(from, (uint8_t *) &ack_hash);
       }
@@ -389,6 +393,58 @@ bool BaseChatMesh::onContactPathRecv(ContactInfo& from, uint8_t* in_path, uint8_
     onContactResponse(from, extra, extra_len);
   }
   return true;  // send reciprocal path if necessary
+}
+
+int BaseChatMesh::pathScore(const mesh::Packet* packet) {
+  int score = (packet->path_len & 63) * 4;   // lower is better
+  if (packet->getSNR() < PATH_WEAK_LINK_SNR) score += 4;   // weak last hop (into us) costs like one more hop
+  return score;
+}
+
+bool BaseChatMesh::deferPathReturn(const ContactInfo& from, const mesh::Packet* packet, uint8_t extra_type,
+                                   const uint8_t* extra, uint8_t extra_len) {
+  if (PATH_COLLECT_MILLIS <= 0 || extra_len > sizeof(pending_path.extra)) return false;
+
+  if (pending_path.active) flushPendingPathReturn();   // only one at a time, don't hold the previous one up
+
+  memcpy(pending_path.pub_key, from.id.pub_key, PUB_KEY_SIZE);
+  packet->calculatePacketHash(pending_path.pkt_hash);
+  pending_path.path_len = mesh::Packet::copyPath(pending_path.path, packet->path, packet->path_len);
+  pending_path.score = pathScore(packet);
+  pending_path.extra_type = extra_type;
+  memcpy(pending_path.extra, extra, extra_len);
+  pending_path.extra_len = extra_len;
+  pending_path.send_at = futureMillis(PATH_COLLECT_MILLIS);
+  pending_path.active = true;
+  return true;
+}
+
+void BaseChatMesh::onFloodDuplicateRecv(mesh::Packet* packet) {
+  if (!pending_path.active || !mesh::Packet::isValidPathLen(packet->path_len)) return;
+
+  uint8_t hash[MAX_HASH_SIZE];
+  packet->calculatePacketHash(hash);
+  if (memcmp(hash, pending_path.pkt_hash, MAX_HASH_SIZE) != 0) return;   // not the message we're about to answer
+
+  int score = pathScore(packet);
+  if (score < pending_path.score) {
+    MESH_DEBUG_PRINTLN("onFloodDuplicateRecv: better path, score %d -> %d", pending_path.score, score);
+    pending_path.path_len = mesh::Packet::copyPath(pending_path.path, packet->path, packet->path_len);
+    pending_path.score = score;
+  }
+}
+
+void BaseChatMesh::flushPendingPathReturn() {
+  if (!pending_path.active) return;
+  pending_path.active = false;
+
+  ContactInfo* contact = lookupContactByPubKey(pending_path.pub_key, PUB_KEY_SIZE);
+  if (contact == NULL) return;   // contact was removed meanwhile
+
+  mesh::Packet* path = createPathReturn(contact->id, contact->getSharedSecret(self_id), pending_path.path,
+                                        pending_path.path_len, pending_path.extra_type, pending_path.extra,
+                                        pending_path.extra_len);
+  if (path) sendFloodScoped(*contact, path, 0);
 }
 
 bool BaseChatMesh::isRecentPathUpdate(const ContactInfo& contact) const {
@@ -1042,6 +1098,10 @@ bool ContactsIterator::hasNext(const BaseChatMesh* mesh, ContactInfo& dest) {
 
 void BaseChatMesh::loop() {
   Mesh::loop();
+
+  if (pending_path.active && millisHasNowPassed(pending_path.send_at)) {
+    flushPendingPathReturn();
+  }
 
   if (txt_send_timeout && millisHasNowPassed(txt_send_timeout)) {
     // failed to get an ACK

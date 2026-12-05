@@ -166,6 +166,12 @@ protected:
   */
   virtual void onAckRecv(Packet* packet, uint32_t ack_crc) { }
 
+  /**
+   * \brief  A flood data packet (PATH, REQ, RESPONSE, TXT_MSG) addressed to this node arrived again, via another
+   *          path. The first copy has already been processed. Sub-classes may use this to compare paths.
+   */
+  virtual void onFloodDuplicateRecv(Packet* packet) { }
+
   Mesh(Radio& radio, MillisecondClock& ms, RNG& rng, RTCClock& rtc, PacketManager& mgr, MeshTables& tables)
     : Dispatcher(radio, ms, mgr), _rng(&rng), _rtc(&rtc), _tables(&tables)
   {

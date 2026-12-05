@@ -191,6 +191,8 @@ DispatcherAction Mesh::onRecvPacket(Packet* pkt) {
           }
         }
         action = routeRecvPacket(pkt);
+      } else if (pkt->isRouteFlood() && self_id.isHashMatch(&dest_hash)) {
+        onFloodDuplicateRecv(pkt);   // same packet again, via another path
       }
       break;
     }

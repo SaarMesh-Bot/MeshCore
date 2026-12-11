@@ -3,6 +3,7 @@
 #include "CustomSX1262.h"
 #include "RadioLibWrappers.h"
 #include "SX126xReset.h"
+#include "SX126xRssiFix.h"
 
 #ifndef USE_SX1262
 #define USE_SX1262
@@ -34,7 +35,7 @@ public:
   float getCurrentRSSI() override {
     return ((CustomSX1262 *)_radio)->getRSSI(false);
   }
-  float getLastRSSI() const override { return ((CustomSX1262 *)_radio)->getRSSI(); }
+  float getLastRSSI() const override { return sx126xGetPacketRSSI((CustomSX1262 *)_radio); }
   float getLastSNR() const override { return ((CustomSX1262 *)_radio)->getSNR(); }
 
   float packetScore(float snr, int packet_len) override {

@@ -3,6 +3,7 @@
 #include "CustomLLCC68.h"
 #include "RadioLibWrappers.h"
 #include "SX126xReset.h"
+#include "SX126xRssiFix.h"
 
 class CustomLLCC68Wrapper : public RadioLibWrapper {
 public:
@@ -31,7 +32,7 @@ public:
   float getCurrentRSSI() override {
     return ((CustomLLCC68 *)_radio)->getRSSI(false);
   }
-  float getLastRSSI() const override { return ((CustomLLCC68 *)_radio)->getRSSI(); }
+  float getLastRSSI() const override { return sx126xGetPacketRSSI((CustomLLCC68 *)_radio); }
   float getLastSNR() const override { return ((CustomLLCC68 *)_radio)->getSNR(); }
 
   float packetScore(float snr, int packet_len) override {

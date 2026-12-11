@@ -3,6 +3,7 @@
 #include "CustomSTM32WLx.h"
 #include "RadioLibWrappers.h"
 #include "SX126xReset.h"
+#include "SX126xRssiFix.h"
 #include <math.h>
 
 class CustomSTM32WLxWrapper : public RadioLibWrapper {
@@ -31,7 +32,7 @@ public:
   float getCurrentRSSI() override {
     return ((CustomSTM32WLx *)_radio)->getRSSI(false);
   }
-  float getLastRSSI() const override { return ((CustomSTM32WLx *)_radio)->getRSSI(); }
+  float getLastRSSI() const override { return sx126xGetPacketRSSI((CustomSTM32WLx *)_radio); }
   float getLastSNR() const override { return ((CustomSTM32WLx *)_radio)->getSNR(); }
 
   float packetScore(float snr, int packet_len) override {

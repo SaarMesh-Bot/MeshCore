@@ -37,6 +37,7 @@
 #include <helpers/RegionMap.h>
 #include <helpers/RoutingPolicy.h>
 #include <helpers/DutyGuard.h>
+#include <helpers/FloodGate.h>
 #include "RateLimiter.h"
 #ifdef WITH_WIFI_EXT
 #include "WifiExt.h"
@@ -117,6 +118,10 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks {
   int  matching_peer_indexes[MAX_CLIENTS];
   DutyGuard duty_guard;
   uint32_t n_duty_dropped;
+  FloodGate flood_gate;
+  uint32_t n_gate_held, n_gate_cancelled;
+
+  bool cancelQueuedPacket(const uint8_t* hash);
 
   bool dutyAllowsForward(const mesh::Packet* packet);
 #if defined(WITH_RS232_BRIDGE)

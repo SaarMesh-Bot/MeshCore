@@ -573,6 +573,40 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
     } else {
       strcpy(reply, "Error, max 64");
     }
+  } else if (memcmp(config, "flood.weakgate.wait ", 20) == 0) {
+    int m = atoi(&config[20]);
+    if (m >= 1 && m <= 10) {
+      _prefs->wg_wait = m;
+      savePrefs();
+      strcpy(reply, "OK");
+    } else {
+      strcpy(reply, "Error, range 1-10 (airtimes)");
+    }
+  } else if (memcmp(config, "flood.weakgate.heard ", 21) == 0) {
+    int m = atoi(&config[21]);
+    if (m >= -20 && m <= 20) {
+      _prefs->wg_heard = m;
+      savePrefs();
+      strcpy(reply, "OK");
+    } else {
+      strcpy(reply, "Error, range -20..20 (dB)");
+    }
+  } else if (memcmp(config, "flood.weakgate ", 15) == 0) {
+    if (memcmp(&config[15], "off", 3) == 0) {
+      _prefs->wg_enabled = 0;
+      savePrefs();
+      strcpy(reply, "OK");
+    } else {
+      int m = atoi(&config[15]);
+      if (m >= -20 && m <= 10) {
+        _prefs->wg_enabled = 1;
+        _prefs->wg_snr = m;
+        savePrefs();
+        strcpy(reply, "OK");
+      } else {
+        strcpy(reply, "Error, 'off' or SNR -20..10 (dB)");
+      }
+    }
   } else if (memcmp(config, "dutycycle.soft ", 15) == 0) {
     int m = atoi(&config[15]);
     if (m >= 0 && m <= 100) {
@@ -770,6 +804,16 @@ void CommonCLI::handleGetCmd(uint32_t sender_timestamp, char* command, char* rep
       sp++;
     }
     *reply = 0;  // set null terminator
+  } else if (memcmp(config, "flood.weakgate.wait", 19) == 0) {
+    sprintf(reply, "> %d", (uint32_t)_prefs->wg_wait);
+  } else if (memcmp(config, "flood.weakgate.heard", 20) == 0) {
+    sprintf(reply, "> %d", (int)_prefs->wg_heard);
+  } else if (memcmp(config, "flood.weakgate", 14) == 0) {
+    if (_prefs->wg_enabled) {
+      sprintf(reply, "> %d", (int)_prefs->wg_snr);
+    } else {
+      strcpy(reply, "> off");
+    }
   } else if (memcmp(config, "dutycycle.soft", 14) == 0) {
     sprintf(reply, "> %d", (uint32_t)_prefs->duty_soft);
   } else if (memcmp(config, "dutycycle.hard", 14) == 0) {

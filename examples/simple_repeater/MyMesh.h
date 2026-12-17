@@ -39,6 +39,7 @@
 #include <helpers/DutyGuard.h>
 #include <helpers/FloodGate.h>
 #include <helpers/EchoTracker.h>
+#include <helpers/LinkTable.h>
 #include "RateLimiter.h"
 
 #ifdef WITH_BRIDGE
@@ -121,6 +122,7 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks {
 
   bool cancelQueuedPacket(const uint8_t* hash);
   EchoTracker echo_tracker;
+  LinkTable link_table;
   void onHopEcho(const uint8_t* hop, uint8_t hop_len, bool echoed);
   void checkEchoes();
 

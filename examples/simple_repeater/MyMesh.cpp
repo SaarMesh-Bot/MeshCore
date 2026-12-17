@@ -575,8 +575,20 @@ void MyMesh::sendFloodReply(mesh::Packet* packet, unsigned long delay_millis, ui
   }
 }
 
+// B6: sliding 1-h duty-cycle guard. Only acts when 'set dutycycle.soft/hard' are non-zero.
+bool MyMesh::dutyAllowsForward(const mesh::Packet *packet) {
+  if (_prefs.duty_soft == 0 && _prefs.duty_hard == 0) return true;
+
+  if (DutyGuard::allowsForward(duty_guard.getLevel(_prefs.duty_soft, _prefs.duty_hard), packet)) return true;
+
+  n_duty_dropped++;
+  MESH_DEBUG_PRINTLN("allowPacketForward: duty-cycle guard, not forwarding type=%d", (uint32_t)packet->getPayloadType());
+  return false;
+}
+
 bool MyMesh::allowPacketForward(const mesh::Packet *packet) {
   if (_prefs.disable_fwd) return false;
+  if (!dutyAllowsForward(packet)) return false;
   if (packet->isRouteFlood()
       && mesh::isFloodHopLimitExceeded(packet, _prefs.flood_max, _prefs.flood_max_unscoped, _prefs.flood_max_advert)) {
     return false;
@@ -1094,6 +1106,11 @@ MyMesh::MyMesh(mesh::MainBoard &board, mesh::Radio &radio, mesh::MillisecondCloc
   _prefs.radio_fem_rxgain = 1;
   _prefs.radio_fem_txgain = 0;
 
+  // SaarMesh routing extensions: all off by default
+  _prefs.duty_soft = 0;
+  _prefs.duty_hard = 0;
+  n_duty_dropped = 0;
+
   pending_discover_tag = 0;
   pending_discover_until = 0;
 
@@ -1329,6 +1346,14 @@ void MyMesh::formatRadioStatsReply(char *reply) {
   StatsFormatHelper::formatRadioStats(reply, _radio, radio_driver, getTotalAirTime(), getReceiveAirTime());
 }
 
+bool MyMesh::formatRoutingStatsReply(char *reply) {
+  uint16_t d = duty_guard.getDutyPermille();
+  sprintf(reply, "duty1h=%u.%u%% lvl=%d duty_drop=%u",
+          (uint32_t)(d / 10), (uint32_t)(d % 10),
+          (int)duty_guard.getLevel(_prefs.duty_soft, _prefs.duty_hard), n_duty_dropped);
+  return true;
+}
+
 void MyMesh::formatPacketStatsReply(char *reply) {
   StatsFormatHelper::formatPacketStats(reply, radio_driver, getNumSentFlood(), getNumSentDirect(),
                                        getNumRecvFlood(), getNumRecvDirect());
@@ -1455,7 +1480,15 @@ void MyMesh::loop() {
 
   mesh::Mesh::loop();
 
-  if (next_flood_advert && millisHasNowPassed(next_flood_advert)) {
+  duty_guard.update(millis(), getTotalAirTime());
+  bool defer_adverts = (_prefs.duty_soft || _prefs.duty_hard)
+      && duty_guard.getLevel(_prefs.duty_soft, _prefs.duty_hard) != DutyGuard::LEVEL_OK;
+
+  if (defer_adverts && next_flood_advert && millisHasNowPassed(next_flood_advert)) {
+    next_flood_advert = futureMillis(5*60*1000);   // B6: duty cycle high, try again in 5 minutes
+  } else if (defer_adverts && next_local_advert && millisHasNowPassed(next_local_advert)) {
+    next_local_advert = futureMillis(5*60*1000);
+  } else if (next_flood_advert && millisHasNowPassed(next_flood_advert)) {
     mesh::Packet *pkt = createSelfAdvert();
     uint32_t delay_millis = 0;
     if (pkt) sendFloodScoped(default_scope, pkt, delay_millis, _prefs.path_hash_mode + 1);

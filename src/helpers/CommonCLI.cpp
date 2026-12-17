@@ -441,6 +441,8 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
       _callbacks->formatRadioStatsReply(reply);
     } else if (sender_timestamp == 0 && memcmp(command, "stats-core", 10) == 0 && (command[10] == 0 || command[10] == ' ')) {
       _callbacks->formatStatsReply(reply);
+    } else if (memcmp(command, "stats-routing", 13) == 0 && (command[13] == 0 || command[13] == ' ')) {
+      if (!_callbacks->formatRoutingStatsReply(reply)) strcpy(reply, "Unsupported");
     } else {
       strcpy(reply, "Unknown command");
     }
@@ -570,6 +572,24 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
       strcpy(reply, "OK");
     } else {
       strcpy(reply, "Error, max 64");
+    }
+  } else if (memcmp(config, "dutycycle.soft ", 15) == 0) {
+    int m = atoi(&config[15]);
+    if (m >= 0 && m <= 100) {
+      _prefs->duty_soft = m;
+      savePrefs();
+      strcpy(reply, "OK");
+    } else {
+      strcpy(reply, "Error, range 0-100 (0 = off)");
+    }
+  } else if (memcmp(config, "dutycycle.hard ", 15) == 0) {
+    int m = atoi(&config[15]);
+    if (m >= 0 && m <= 100) {
+      _prefs->duty_hard = m;
+      savePrefs();
+      strcpy(reply, "OK");
+    } else {
+      strcpy(reply, "Error, range 0-100 (0 = off)");
     }
   } else if (memcmp(config, "owner.info ", 11) == 0) {
     config += 11;
@@ -750,6 +770,10 @@ void CommonCLI::handleGetCmd(uint32_t sender_timestamp, char* command, char* rep
       sp++;
     }
     *reply = 0;  // set null terminator
+  } else if (memcmp(config, "dutycycle.soft", 14) == 0) {
+    sprintf(reply, "> %d", (uint32_t)_prefs->duty_soft);
+  } else if (memcmp(config, "dutycycle.hard", 14) == 0) {
+    sprintf(reply, "> %d", (uint32_t)_prefs->duty_hard);
   } else if (memcmp(config, "loop.detect", 11) == 0) {
     if (_prefs->loop_detect == LOOP_DETECT_OFF) {
       strcpy(reply, "> off");

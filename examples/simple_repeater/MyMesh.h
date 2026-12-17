@@ -38,6 +38,7 @@
 #include <helpers/RoutingPolicy.h>
 #include <helpers/DutyGuard.h>
 #include <helpers/FloodGate.h>
+#include <helpers/EchoTracker.h>
 #include "RateLimiter.h"
 #ifdef WITH_WIFI_EXT
 #include "WifiExt.h"
@@ -122,6 +123,9 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks {
   uint32_t n_gate_held, n_gate_cancelled;
 
   bool cancelQueuedPacket(const uint8_t* hash);
+  EchoTracker echo_tracker;
+  void onHopEcho(const uint8_t* hop, uint8_t hop_len, bool echoed);
+  void checkEchoes();
 
   bool dutyAllowsForward(const mesh::Packet* packet);
 #if defined(WITH_RS232_BRIDGE)

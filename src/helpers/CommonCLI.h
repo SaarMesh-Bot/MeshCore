@@ -85,6 +85,7 @@ public:
   int8_t  wg_snr = -5;          // dB, floods received below this SNR are held back
   uint8_t wg_wait = 2;          // extra hold time, in airtimes of the packet
   int8_t  wg_heard = 0;         // dB, a copy heard at/above this SNR cancels the held retransmit
+  uint8_t echo_retries = 0;     // B4a: DIRECT hop echo, max repeats per hop (0 = off)
 
 private:
   class RadioPrefs : public CommonRadioPrefs {
@@ -258,6 +259,7 @@ private:
       def("wg_snr", _parent->wg_snr);
       def("wg_wait", _parent->wg_wait);
       def("wg_heard", _parent->wg_heard);
+      def("echo", _parent->echo_retries);
     }
   public:
     RoutingPrefs(NodePrefs* parent) : _parent(parent) { }

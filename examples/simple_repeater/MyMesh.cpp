@@ -659,6 +659,12 @@ void MyMesh::logRx(mesh::Packet *pkt, int len, float score) {
 }
 
 void MyMesh::logTx(mesh::Packet *pkt, int len) {
+  // B4a: expect the next hop to re-transmit this DIRECT packet (implicit hop ACK)
+  if (_prefs.echo_retries && EchoTracker::isTrackable(pkt)) {
+    uint32_t timeout = EchoTracker::echoTimeout(_radio->getEstAirtimeFor(len), _prefs.direct_tx_delay_factor);
+    echo_tracker.onSent(pkt, futureMillis(timeout), _prefs.echo_retries);
+  }
+
 #ifdef WITH_BRIDGE
   if (_prefs.bridge_pkt_src == 0) {
     bridge.sendPacket(pkt);
@@ -718,6 +724,36 @@ uint32_t MyMesh::getRetransmitDelay(const mesh::Packet *packet) {
   return d;
 }
 
+void MyMesh::onHopEcho(const uint8_t* hop, uint8_t hop_len, bool echoed) {
+  MESH_DEBUG_PRINTLN("echo: next hop %02X %s", (uint32_t)hop[0], echoed ? "confirmed" : "silent");
+}
+
+// B4a: repeat DIRECT packets whose next hop stayed silent
+void MyMesh::checkEchoes() {
+  if (!echo_tracker.hasActive()) return;
+  if (_prefs.echo_retries == 0) {   // switched off at runtime
+    echo_tracker.clear();
+    return;
+  }
+  mesh::Packet tmp;
+  uint8_t hop[MAX_HASH_SIZE], hop_len = 0;
+  int r = echo_tracker.poll(millis(), &tmp, hop, &hop_len);
+  if (r < 0) {
+    onHopEcho(hop, hop_len, false);
+  } else if (r > 0) {
+    bool duty_ok = (_prefs.duty_soft == 0 && _prefs.duty_hard == 0)
+        || DutyGuard::allowsForward(duty_guard.getLevel(_prefs.duty_soft, _prefs.duty_hard), &tmp);
+    mesh::Packet* p = duty_ok ? obtainNewPacket() : NULL;
+    if (p) {
+      *p = tmp;
+      sendPacket(p, 0, 0);   // same priority as routed DIRECT traffic
+      MESH_DEBUG_PRINTLN("echo: no echo from %02X, repeating", (uint32_t)hop[0]);
+    } else {
+      echo_tracker.cancel(&tmp);
+    }
+  }
+}
+
 bool MyMesh::cancelQueuedPacket(const uint8_t* hash) {
   uint8_t h[MAX_HASH_SIZE];
   for (int i = 0; i < _mgr->getOutboundTotal(); i++) {
@@ -738,6 +774,17 @@ uint32_t MyMesh::getDirectRetransmitDelay(const mesh::Packet *packet) {
 }
 
 mesh::DispatcherAction MyMesh::onRecvPacket(mesh::Packet* pkt) {
+  // B4a: the next hop forwarding a DIRECT packet we sent is an implicit ACK for that hop
+  if (pkt->isRouteDirect() && echo_tracker.hasActive()) {
+    uint8_t hop[MAX_HASH_SIZE], hop_len = 0;
+    if (echo_tracker.onHeard(pkt, hop, &hop_len)) {
+      onHopEcho(hop, hop_len, true);
+      uint8_t hash[MAX_HASH_SIZE];
+      pkt->calculatePacketHash(hash);
+      cancelQueuedPacket(hash);   // a repeat may already be queued: no longer needed
+    }
+  }
+
   // B2: a re-broadcast of a flood we are holding back, heard with a good SNR -> the area is covered
   if (pkt->isRouteFlood() && _prefs.wg_enabled && flood_gate.hasActive(millis())) {
     uint8_t hash[MAX_HASH_SIZE];
@@ -1153,6 +1200,7 @@ MyMesh::MyMesh(mesh::MainBoard &board, mesh::Radio &radio, mesh::MillisecondCloc
   _prefs.wg_wait = 2;
   _prefs.wg_heard = 0;
   n_gate_held = n_gate_cancelled = 0;
+  _prefs.echo_retries = 0;
 
   pending_discover_tag = 0;
   pending_discover_until = 0;
@@ -1391,10 +1439,11 @@ void MyMesh::formatRadioStatsReply(char *reply) {
 
 bool MyMesh::formatRoutingStatsReply(char *reply) {
   uint16_t d = duty_guard.getDutyPermille();
-  sprintf(reply, "duty1h=%u.%u%% lvl=%d duty_drop=%u wg_held=%u wg_cancel=%u",
+  const EchoTracker::Stats& es = echo_tracker.getStats();
+  sprintf(reply, "duty1h=%u.%u%% lvl=%d duty_drop=%u wg_held=%u wg_cancel=%u echo=%u/%u/%u/%u",
           (uint32_t)(d / 10), (uint32_t)(d % 10),
           (int)duty_guard.getLevel(_prefs.duty_soft, _prefs.duty_hard), n_duty_dropped,
-          n_gate_held, n_gate_cancelled);
+          n_gate_held, n_gate_cancelled, es.tracked, es.echoed, es.retried, es.failed);
   return true;
 }
 
@@ -1525,6 +1574,7 @@ void MyMesh::loop() {
   mesh::Mesh::loop();
 
   duty_guard.update(millis(), getTotalAirTime());
+  checkEchoes();
   bool defer_adverts = (_prefs.duty_soft || _prefs.duty_hard)
       && duty_guard.getLevel(_prefs.duty_soft, _prefs.duty_hard) != DutyGuard::LEVEL_OK;
 

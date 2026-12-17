@@ -607,6 +607,15 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
         strcpy(reply, "Error, 'off' or SNR -20..10 (dB)");
       }
     }
+  } else if (memcmp(config, "direct.echo ", 12) == 0) {
+    int m = (memcmp(&config[12], "off", 3) == 0) ? 0 : atoi(&config[12]);
+    if (m >= 0 && m <= 3) {
+      _prefs->echo_retries = m;
+      savePrefs();
+      strcpy(reply, "OK");
+    } else {
+      strcpy(reply, "Error, 'off' or repeats 1-3");
+    }
   } else if (memcmp(config, "dutycycle.soft ", 15) == 0) {
     int m = atoi(&config[15]);
     if (m >= 0 && m <= 100) {
@@ -811,6 +820,12 @@ void CommonCLI::handleGetCmd(uint32_t sender_timestamp, char* command, char* rep
   } else if (memcmp(config, "flood.weakgate", 14) == 0) {
     if (_prefs->wg_enabled) {
       sprintf(reply, "> %d", (int)_prefs->wg_snr);
+    } else {
+      strcpy(reply, "> off");
+    }
+  } else if (memcmp(config, "direct.echo", 11) == 0) {
+    if (_prefs->echo_retries) {
+      sprintf(reply, "> %d", (uint32_t)_prefs->echo_retries);
     } else {
       strcpy(reply, "> off");
     }

@@ -257,13 +257,29 @@ void BaseChatMesh::onPeerDataRecv(mesh::Packet* packet, uint8_t type, int sender
       ack_hash[4] = data[5 + text_len + 1];
       getRNG()->random(&ack_hash[5], 1);  // make 6th byte random
 
+      bool is_repeat = false;
+#if DUP_MSG_ACK_FLOOD
+      is_repeat = recent_msgs.checkAndAdd(from.id.pub_key, sender_timestamp);
+#endif
       if (packet->isRouteFlood()) {
         // let this sender know path TO here, so they can use sendDirect(), and ALSO encode the ACK
-        if (!deferPathReturn(from, packet, PAYLOAD_TYPE_ACK, ack_hash, 6)) {
+        if (is_repeat) {   // our previous answer did not arrive: answer by flood, don't wait for better paths
           mesh::Packet* path = createPathReturn(from.id, secret, packet->path, packet->path_len,
                                                   PAYLOAD_TYPE_ACK, (uint8_t *) &ack_hash, 6);
           if (path) sendFloodScoped(from, path, TXT_ACK_DELAY);
+        } else if (!deferPathReturn(from, packet, PAYLOAD_TYPE_ACK, ack_hash, 6)) {
+          mesh::Packet* path = createPathReturn(from.id, secret, packet->path, packet->path_len,
+                                                  PAYLOAD_TYPE_ACK, (uint8_t *) &ack_hash, 6);
+          if (path) sendPathReturn(from, path, packet->path, packet->path_len, TXT_ACK_DELAY);
         }
+      } else if (is_repeat) {
+        // the sender repeated a DIRECT message: our ACK did not get back, so our way to it is broken
+        if (from.out_path_len != OUT_PATH_UNKNOWN) {
+          resetPathTo(from);
+          onContactPathUpdated(from);
+        }
+        mesh::Packet* ack = createAck(ack_hash, 6);
+        if (ack) sendFloodScoped(from, ack, TXT_ACK_DELAY);
       } else {
         sendAckTo(from, ack_hash, 6);
       }
@@ -444,7 +460,19 @@ void BaseChatMesh::flushPendingPathReturn() {
   mesh::Packet* path = createPathReturn(contact->id, contact->getSharedSecret(self_id), pending_path.path,
                                         pending_path.path_len, pending_path.extra_type, pending_path.extra,
                                         pending_path.extra_len);
-  if (path) sendFloodScoped(*contact, path, 0);
+  if (path) sendPathReturn(*contact, path, pending_path.path, pending_path.path_len, 0);
+}
+
+void BaseChatMesh::sendPathReturn(const ContactInfo& to, mesh::Packet* path_pkt, const uint8_t* in_path,
+                                  uint8_t in_path_len, uint32_t delay_millis) {
+#if PATH_RETURN_DIRECT
+  // the flood came in along in_path; reversed, that is a route back to the sender
+  uint8_t rev[MAX_PATH_SIZE];
+  uint8_t len = mesh::reversePath(rev, in_path, in_path_len);
+  sendDirect(path_pkt, rev, len, delay_millis);
+#else
+  sendFloodScoped(to, path_pkt, delay_millis);
+#endif
 }
 
 bool BaseChatMesh::isRecentPathUpdate(const ContactInfo& contact) const {

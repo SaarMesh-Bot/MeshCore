@@ -53,6 +53,7 @@ struct ConnectionInfo {
 };
 
 #include "ChannelDetails.h"
+#include <helpers/ChatRouting.h>
 
 /**
  *  \brief  abstract Mesh class for common 'chat' client
@@ -65,6 +66,12 @@ struct ConnectionInfo {
 #endif
 #ifndef PATH_WEAK_LINK_SNR
   #define PATH_WEAK_LINK_SNR  -7.0f   // a last hop weaker than this counts as one extra hop
+#endif
+#ifndef PATH_RETURN_DIRECT
+  #define PATH_RETURN_DIRECT  0   // 1: answer a flood message with the PATH (+ACK) sent DIRECT along the reversed path
+#endif
+#ifndef DUP_MSG_ACK_FLOOD
+  #define DUP_MSG_ACK_FLOOD  0    // 1: a repeated DIRECT message means our way back is broken: ACK by flood, forget it
 #endif
 #ifndef RECENT_PATH_SLOTS
   #define RECENT_PATH_SLOTS  4
@@ -108,6 +115,10 @@ class BaseChatMesh : public mesh::Mesh {
     unsigned long send_at;
   };
   PendingPathReturn pending_path;
+#if DUP_MSG_ACK_FLOOD
+  mesh::RecentMsgCache recent_msgs;
+#endif
+  void sendPathReturn(const ContactInfo& to, mesh::Packet* path_pkt, const uint8_t* in_path, uint8_t in_path_len, uint32_t delay_millis);
   static int pathScore(const mesh::Packet* packet);
   bool deferPathReturn(const ContactInfo& from, const mesh::Packet* packet, uint8_t extra_type, const uint8_t* extra, uint8_t extra_len);
   void flushPendingPathReturn();

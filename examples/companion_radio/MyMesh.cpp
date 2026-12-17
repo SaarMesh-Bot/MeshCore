@@ -105,10 +105,18 @@
 
 #define MAX_CHANNEL_DATA_LENGTH       (MAX_FRAME_SIZE - 9)
 
-#define SEND_TIMEOUT_BASE_MILLIS        500
-#define FLOOD_SEND_TIMEOUT_FACTOR       16.0f
-#define DIRECT_SEND_PERHOP_FACTOR       6.0f
-#define DIRECT_SEND_PERHOP_EXTRA_MILLIS 250
+#ifndef SEND_TIMEOUT_BASE_MILLIS
+  #define SEND_TIMEOUT_BASE_MILLIS        500
+#endif
+#ifndef FLOOD_SEND_TIMEOUT_FACTOR
+  #define FLOOD_SEND_TIMEOUT_FACTOR       16.0f   // SaarMesh build: 32 (a flood round trip often takes longer)
+#endif
+#ifndef DIRECT_SEND_PERHOP_FACTOR
+  #define DIRECT_SEND_PERHOP_FACTOR       6.0f    // SaarMesh build: 9 (x1.5)
+#endif
+#ifndef DIRECT_SEND_PERHOP_EXTRA_MILLIS
+  #define DIRECT_SEND_PERHOP_EXTRA_MILLIS 250     // SaarMesh build: 375 (x1.5)
+#endif
 #define LAZY_CONTACTS_WRITE_DELAY       5000
 
 #define PUBLIC_GROUP_PSK                "izOH6cXN6mrJ5e26oRXNcg=="

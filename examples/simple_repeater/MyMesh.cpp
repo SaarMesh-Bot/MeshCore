@@ -726,6 +726,7 @@ uint32_t MyMesh::getRetransmitDelay(const mesh::Packet *packet) {
 
 void MyMesh::onHopEcho(const uint8_t* hop, uint8_t hop_len, bool echoed) {
   MESH_DEBUG_PRINTLN("echo: next hop %02X %s", (uint32_t)hop[0], echoed ? "confirmed" : "silent");
+  link_table.onEchoResult(hop, hop_len, echoed, millis());   // B1: outbound link quality
 }
 
 // B4a: repeat DIRECT packets whose next hop stayed silent
@@ -774,6 +775,12 @@ uint32_t MyMesh::getDirectRetransmitDelay(const mesh::Packet *packet) {
 }
 
 mesh::DispatcherAction MyMesh::onRecvPacket(mesh::Packet* pkt) {
+  // B1: inbound link quality, from the last hop of every flood we hear (passive, no TX)
+  if (pkt->isRouteFlood() && pkt->getPathHashCount() > 0) {
+    uint8_t sz = pkt->getPathHashSize();
+    link_table.onHeard(&pkt->path[(pkt->getPathHashCount() - 1) * sz], sz, pkt->getSNR(), millis());
+  }
+
   // B4a: the next hop forwarding a DIRECT packet we sent is an implicit ACK for that hop
   if (pkt->isRouteDirect() && echo_tracker.hasActive()) {
     uint8_t hop[MAX_HASH_SIZE], hop_len = 0;
@@ -789,7 +796,13 @@ mesh::DispatcherAction MyMesh::onRecvPacket(mesh::Packet* pkt) {
   if (pkt->isRouteFlood() && _prefs.wg_enabled && flood_gate.hasActive(millis())) {
     uint8_t hash[MAX_HASH_SIZE];
     pkt->calculatePacketHash(hash);
-    if (flood_gate.onCopyHeard(hash, pkt->getSNR(), _prefs.wg_heard, millis()) && cancelQueuedPacket(hash)) {
+    // with 'flood.weakgate.bidi on', only stand down if the covering node is a confirmed two-way neighbour
+    bool covered_ok = true;
+    if (_prefs.wg_bidi) {
+      uint8_t sz = pkt->getPathHashSize(), n = pkt->getPathHashCount();
+      covered_ok = n > 0 && link_table.isStrongBidirectional(&pkt->path[(n - 1) * sz], sz, _prefs.wg_heard, millis());
+    }
+    if (covered_ok && flood_gate.onCopyHeard(hash, pkt->getSNR(), _prefs.wg_heard, millis()) && cancelQueuedPacket(hash)) {
       n_gate_cancelled++;
       MESH_DEBUG_PRINTLN("weakgate: covered by neighbour (snr=%d), retransmit cancelled", (int)pkt->getSNR());
     }
@@ -1201,6 +1214,7 @@ MyMesh::MyMesh(mesh::MainBoard &board, mesh::Radio &radio, mesh::MillisecondCloc
   _prefs.wg_heard = 0;
   n_gate_held = n_gate_cancelled = 0;
   _prefs.echo_retries = 0;
+  _prefs.wg_bidi = 0;
 
   pending_discover_tag = 0;
   pending_discover_until = 0;
@@ -1552,6 +1566,18 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply
       Serial.printf("\n");
     }
     reply[0] = 0;
+  } else if (strcmp(command, "links") == 0) {
+    // B1: per-neighbour link quality: hash, in-SNR, #in, echo %, #echo, B/I/O/-, cost
+    if (sender_timestamp == 0) {
+      char buf[LinkTable::MAX_LINKS * 40];
+      link_table.format(buf, sizeof(buf), millis());
+      Serial.println("hash snr n_in echo n_out dir cost");
+      Serial.println(buf);
+      reply[0] = 0;
+    } else {
+      link_table.format(reply, 160, millis());
+      if (reply[0] == 0) strcpy(reply, "(none)");
+    }
   } else if (memcmp(command, "discover.neighbors", 18) == 0) {
     const char* sub = command + 18;
     while (*sub == ' ') sub++;

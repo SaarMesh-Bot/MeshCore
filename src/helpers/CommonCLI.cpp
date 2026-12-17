@@ -582,6 +582,10 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
     } else {
       strcpy(reply, "Error, range 1-10 (airtimes)");
     }
+  } else if (memcmp(config, "flood.weakgate.bidi ", 20) == 0) {
+    _prefs->wg_bidi = memcmp(&config[20], "on", 2) == 0;
+    savePrefs();
+    strcpy(reply, "OK");
   } else if (memcmp(config, "flood.weakgate.heard ", 21) == 0) {
     int m = atoi(&config[21]);
     if (m >= -20 && m <= 20) {
@@ -815,6 +819,8 @@ void CommonCLI::handleGetCmd(uint32_t sender_timestamp, char* command, char* rep
     *reply = 0;  // set null terminator
   } else if (memcmp(config, "flood.weakgate.wait", 19) == 0) {
     sprintf(reply, "> %d", (uint32_t)_prefs->wg_wait);
+  } else if (memcmp(config, "flood.weakgate.bidi", 19) == 0) {
+    sprintf(reply, "> %s", _prefs->wg_bidi ? "on" : "off");
   } else if (memcmp(config, "flood.weakgate.heard", 20) == 0) {
     sprintf(reply, "> %d", (int)_prefs->wg_heard);
   } else if (memcmp(config, "flood.weakgate", 14) == 0) {

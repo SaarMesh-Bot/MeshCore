@@ -86,6 +86,7 @@ public:
   uint8_t wg_wait = 2;          // extra hold time, in airtimes of the packet
   int8_t  wg_heard = 0;         // dB, a copy heard at/above this SNR cancels the held retransmit
   uint8_t echo_retries = 0;     // B4a: DIRECT hop echo, max repeats per hop (0 = off)
+  uint8_t wg_bidi = 0;          // B2+B1: only stand down for a confirmed bidirectional strong neighbour
 
 private:
   class RadioPrefs : public CommonRadioPrefs {
@@ -260,6 +261,7 @@ private:
       def("wg_wait", _parent->wg_wait);
       def("wg_heard", _parent->wg_heard);
       def("echo", _parent->echo_retries);
+      def("wg_bidi", _parent->wg_bidi);
     }
   public:
     RoutingPrefs(NodePrefs* parent) : _parent(parent) { }

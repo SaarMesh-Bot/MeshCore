@@ -78,6 +78,9 @@ public:
   uint8_t loop_detect = 0;
   uint8_t cad_enabled = 0;      // hardware Channel Activity Detection before TX (boolean)
   uint8_t extra_sf[4];
+  // SaarMesh routing extensions (all off by default)
+  uint8_t duty_soft = 0;        // percent, 0 = off. Defer low-value floods above this 1-h duty cycle
+  uint8_t duty_hard = 0;        // percent, 0 = off. Hard TX limit for forwarding
 
 private:
   class RadioPrefs : public CommonRadioPrefs {
@@ -241,6 +244,18 @@ private:
   };
   RoomPrefs room;
 
+  class RoutingPrefs : public ConfigSerializer {
+    NodePrefs* _parent;
+  protected:
+    void structure() override {
+      def("duty_soft", _parent->duty_soft);
+      def("duty_hard", _parent->duty_hard);
+    }
+  public:
+    RoutingPrefs(NodePrefs* parent) : _parent(parent) { }
+  };
+  RoutingPrefs routing;
+
   DynamicConfigSerializer custom;
 
 protected:
@@ -260,11 +275,12 @@ protected:
     def("repeat", repeat);
     def("room", room);
     def("power", power);
+    def("routing", routing);
     def("custom", custom);
   }
 
 public:
-  NodePrefs() : ConfigSerializer(), bridge(this), gps(this), radio(this), power(this), repeat(this), room(this), custom(&radio) {
+  NodePrefs() : ConfigSerializer(), bridge(this), gps(this), radio(this), power(this), repeat(this), room(this), routing(this), custom(&radio) {
     node_name[0] = 0;
     password[0] = 0;
     guest_password[0] = 0;
@@ -302,6 +318,9 @@ public:
   virtual void formatStatsReply(char *reply) = 0;
   virtual void formatRadioStatsReply(char *reply) = 0;
   virtual void formatPacketStatsReply(char *reply) = 0;
+  virtual bool formatRoutingStatsReply(char *reply) {
+    return false;  // not supported by default
+  }
   virtual mesh::LocalIdentity& getSelfId() = 0;
   virtual void saveIdentity(const mesh::LocalIdentity& new_id) = 0;
   virtual void clearStats() = 0;

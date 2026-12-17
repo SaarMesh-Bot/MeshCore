@@ -81,6 +81,10 @@ public:
   // SaarMesh routing extensions (all off by default)
   uint8_t duty_soft = 0;        // percent, 0 = off. Defer low-value floods above this 1-h duty cycle
   uint8_t duty_hard = 0;        // percent, 0 = off. Hard TX limit for forwarding
+  uint8_t wg_enabled = 0;       // B2 weak-link gate on/off
+  int8_t  wg_snr = -5;          // dB, floods received below this SNR are held back
+  uint8_t wg_wait = 2;          // extra hold time, in airtimes of the packet
+  int8_t  wg_heard = 0;         // dB, a copy heard at/above this SNR cancels the held retransmit
 
 private:
   class RadioPrefs : public CommonRadioPrefs {
@@ -250,6 +254,10 @@ private:
     void structure() override {
       def("duty_soft", _parent->duty_soft);
       def("duty_hard", _parent->duty_hard);
+      def("wg_en", _parent->wg_enabled);
+      def("wg_snr", _parent->wg_snr);
+      def("wg_wait", _parent->wg_wait);
+      def("wg_heard", _parent->wg_heard);
     }
   public:
     RoutingPrefs(NodePrefs* parent) : _parent(parent) { }

@@ -685,8 +685,36 @@ int MyMesh::calcRxDelay(float score, uint32_t air_time) const {
 }
 
 uint32_t MyMesh::getRetransmitDelay(const mesh::Packet *packet) {
-  uint32_t t = (_radio->getEstAirtimeFor(packet->getPathByteLen() + packet->payload_len + 2) * _prefs.tx_delay_factor);
-  return getRNG()->nextInt(0, 5*t + 1);
+  uint32_t airtime = _radio->getEstAirtimeFor(packet->getPathByteLen() + packet->payload_len + 2);
+  uint32_t t = (airtime * _prefs.tx_delay_factor);
+  uint32_t d = getRNG()->nextInt(0, 5*t + 1);
+
+  // B2: weak-link gate. Only for floods being forwarded (our hash already appended, so count > 0)
+  if (packet->isRouteFlood() && packet->getPathHashCount() > 0
+      && FloodGate::isWeak(packet->getSNR(), _prefs.wg_enabled, _prefs.wg_snr)) {
+    d += FloodGate::holdMillis(airtime, _prefs.wg_wait);
+    uint8_t hash[MAX_HASH_SIZE];
+    packet->calculatePacketHash(hash);
+    flood_gate.add(hash, futureMillis(d + 2000));
+    n_gate_held++;
+    MESH_DEBUG_PRINTLN("weakgate: holding flood, snr=%d, delay=%u", (int)packet->getSNR(), d);
+  }
+  return d;
+}
+
+bool MyMesh::cancelQueuedPacket(const uint8_t* hash) {
+  uint8_t h[MAX_HASH_SIZE];
+  for (int i = 0; i < _mgr->getOutboundTotal(); i++) {
+    mesh::Packet* p = _mgr->getOutboundByIdx(i);
+    if (p == NULL) continue;
+    p->calculatePacketHash(h);
+    if (memcmp(h, hash, MAX_HASH_SIZE) == 0) {
+      p = _mgr->removeOutboundByIdx(i);
+      if (p) releasePacket(p);
+      return true;
+    }
+  }
+  return false;
 }
 uint32_t MyMesh::getDirectRetransmitDelay(const mesh::Packet *packet) {
   uint32_t t = (_radio->getEstAirtimeFor(packet->getPathByteLen() + packet->payload_len + 2) * _prefs.direct_tx_delay_factor);
@@ -694,6 +722,16 @@ uint32_t MyMesh::getDirectRetransmitDelay(const mesh::Packet *packet) {
 }
 
 mesh::DispatcherAction MyMesh::onRecvPacket(mesh::Packet* pkt) {
+  // B2: a re-broadcast of a flood we are holding back, heard with a good SNR -> the area is covered
+  if (pkt->isRouteFlood() && _prefs.wg_enabled && flood_gate.hasActive(millis())) {
+    uint8_t hash[MAX_HASH_SIZE];
+    pkt->calculatePacketHash(hash);
+    if (flood_gate.onCopyHeard(hash, pkt->getSNR(), _prefs.wg_heard, millis()) && cancelQueuedPacket(hash)) {
+      n_gate_cancelled++;
+      MESH_DEBUG_PRINTLN("weakgate: covered by neighbour (snr=%d), retransmit cancelled", (int)pkt->getSNR());
+    }
+  }
+
   if (pkt->getRouteType() == ROUTE_TYPE_TRANSPORT_FLOOD) {
     recv_pkt_region = region_map.findMatch(pkt, REGION_DENY_FLOOD);
   } else if (pkt->getRouteType() == ROUTE_TYPE_FLOOD) {
@@ -1088,6 +1126,11 @@ MyMesh::MyMesh(mesh::MainBoard &board, mesh::Radio &radio, mesh::MillisecondCloc
   _prefs.duty_soft = 0;
   _prefs.duty_hard = 0;
   n_duty_dropped = 0;
+  _prefs.wg_enabled = 0;
+  _prefs.wg_snr = -5;
+  _prefs.wg_wait = 2;
+  _prefs.wg_heard = 0;
+  n_gate_held = n_gate_cancelled = 0;
 
   pending_discover_tag = 0;
   pending_discover_until = 0;
@@ -1326,9 +1369,10 @@ void MyMesh::formatRadioStatsReply(char *reply) {
 
 bool MyMesh::formatRoutingStatsReply(char *reply) {
   uint16_t d = duty_guard.getDutyPermille();
-  sprintf(reply, "duty1h=%u.%u%% lvl=%d duty_drop=%u",
+  sprintf(reply, "duty1h=%u.%u%% lvl=%d duty_drop=%u wg_held=%u wg_cancel=%u",
           (uint32_t)(d / 10), (uint32_t)(d % 10),
-          (int)duty_guard.getLevel(_prefs.duty_soft, _prefs.duty_hard), n_duty_dropped);
+          (int)duty_guard.getLevel(_prefs.duty_soft, _prefs.duty_hard), n_duty_dropped,
+          n_gate_held, n_gate_cancelled);
   return true;
 }
 

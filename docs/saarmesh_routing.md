@@ -23,12 +23,16 @@ Hintergrund, Messdaten und Simulation: SaarMesh-Projektdokumente Phase 1/2 (`01-
 | `set flood.weakgate X` | `off` / −20…10 dB | −5 | Flood unter X dB empfangen → länger warten, bei guter Kopie verwerfen |
 | `set flood.weakgate.wait N` | 1–10 Airtimes | 2 | zusätzliche Wartezeit |
 | `set flood.weakgate.heard X` | −20…20 dB | 0 | Mindest-SNR der abdeckenden Kopie |
-| `set flood.weakgate.bidi on/off` | | off | Sperre nur bei beidseitig bestätigtem starkem Nachbarn (Schutz für Brückenknoten) |
+| `set flood.weakgate.bidi on/off` | | off | nur verzichten, wenn die abdeckende Kopie von einem beidseitig bestätigten starken Nachbarn kommt (`links`: `B`, SNR ≥ `heard`, Echo-Quote ≥ 50 %). Braucht `direct.echo`, sonst wird nie verzichtet. **Kein sicherer Schutz für Brücken-Repeater**, siehe Anleitung |
 | `set direct.echo N` | `off` / 1–3 | 2 | Wiederholungen je Hop, wenn kein Echo kommt (Wartezeit Airtime × (1 + 5 × d_txdelay) + 400 ms) |
 | `stats-routing` | | | `duty1h lvl duty_drop wg_held wg_cancel echo=gesendet/bestätigt/wiederholt/aufgegeben` |
 | `links` | | | Hash, SNR rein, Anzahl, Echo-Quote, Anzahl, B/I/O/-, Kosten |
 
 Gespeichert wird unter dem neuen Schlüssel `routing` in der Prefs-Datei. Ältere Firmware ignoriert ihn.
+
+> **Achtung `flood.weakgate`:** Die Sperre weiß nicht, wohin der abdeckende Repeater reicht. Auf Brücken-Repeatern
+> (einziger Zugang zu einem Tal, Ort oder Netz) und am Netzrand kann sie Pakete kosten – dort ausgeschaltet lassen.
+> Beispiele und empfohlene Werte: [saarmesh_anleitung.md](saarmesh_anleitung.md).
 
 ## Companion-Builds
 
@@ -55,7 +59,8 @@ Laborgeräte abschirmen oder dämpfen und **lokal** auf einen eigenen Laborkanal
 3. **B2:** R_schwach (< −5 dB zur Quelle) und R_stark (≥ 0 dB).
    - `wg_held` und `wg_cancel` steigen.
    - **R_stark aus → R_schwach muss weiterleiten.**
-   - Mit `bidi on`: Cancel nur, wenn `links` R_stark als `B` führt.
+   - Mit `bidi on` (und `direct.echo`): Cancel nur, wenn `links` R_stark als `B` führt.
+   - Brückenfall: R_berg2 sendet weiter, erreicht aber R_tal nicht → mit Sperre geht das Paket für R_tal verloren (bekannte Grenze, dokumentieren).
 4. **B4a:** Kette A–R1–R2–B.
    - R2 an: Echo bestätigt.
    - R2 kurz aus: 2 Wiederholungen, dann aufgegeben.

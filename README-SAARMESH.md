@@ -90,7 +90,9 @@ Nur eine Sitzung gleichzeitig, 15 min Leerlauf-Timeout, nach 3 Fehlversuchen wir
 
 Werte im JSON: `batt_mv, batt_v, batt_pct, noise_floor, last_rssi, last_snr, duty_1h, neighbours, tx_queue,
 pkt_recv, pkt_sent, recv_flood, recv_direct, sent_flood, sent_direct, flood_dups, direct_dups, recv_errors,
-air_tx, air_rx, uptime, mcu_temp, wifi_rssi, heap_free, err_flags, ip, firmware`.
+air_tx, air_rx, uptime, mcu_temp, wifi_rssi, heap_free, err_flags, ip, firmware`,
+ab 1.2.0 zusätzlich `rt_level, rt_duty_1h, rt_duty_drop, rt_wg_held, rt_wg_cancel, rt_echo_tracked, rt_echo_ok,
+rt_echo_retry, rt_echo_fail` (siehe „SaarMesh-Routing“).
 
 `duty_1h` / `rx_util_1h` = Anteil Sende-/Empfangszeit in den letzten 60 Minuten (%), `recv_rate` = empfangene Pakete pro Minute (60-min-Mittel).
 Diagnose: `loop_max_ms`, `wifi_disc`, `wifi_reason`, `mqtt_conn`.
@@ -99,6 +101,27 @@ Diagnose: `loop_max_ms`, `wifi_disc`, `wifi_reason`, `mqtt_conn`.
 gespeichert und ein MQTT-Event gesendet – auch über Neustarts hinweg nur einmal pro Repeater.
 
 **Hinweis OTA:** Ein geändertes Admin-Passwort gilt für OTA erst nach dem nächsten Neustart (ArduinoOTA-Eigenheit).
+
+## SaarMesh-Routing (ab 1.2.0)
+
+Dieser Build enthält zusätzlich die Routing-Erweiterungen aus `feature/saarmesh-routing`:
+Duty-Schutz, Weak-Link-Sperre (`flood.weakgate`), Hop-Echo für DIRECT-Pakete (`direct.echo`),
+Linkqualitäts-Tabelle sowie die Befehle `stats-routing` und `links`. Ab Werk sind **alle Schalter aus**.
+Der Repeater verhält sich dann wie vorher.
+Schalter, Beispiele und Risiken: `docs/saarmesh_anleitung.md` und `docs/saarmesh_routing.md`.
+Vor allem die Weak-Link-Sperre nicht auf Brücken- oder Randknoten einschalten.
+
+Die Zähler aus `stats-routing` gehen auch per MQTT an Home Assistant:
+
+| JSON | HA-Sensor | Bedeutung |
+|---|---|---|
+| `rt_level` | Duty-Schutz Stufe | 0 = normal, 1 = soft (unwichtige Floods später), 2 = fast voll (nur DM/ACK/PATH/Antworten), 3 = voll (nichts weiterleiten) |
+| `rt_duty_1h` | Duty-Schutz Sendeanteil | gleitende Stunde, wie sie der Duty-Schutz sieht (%) |
+| `rt_duty_drop` | Duty-Schutz verworfen | wegen Duty-Schutz nicht weitergeleitete Pakete |
+| `rt_wg_held` / `rt_wg_cancel` | Weakgate zurückgehalten / verzichtet | Weak-Link-Sperre: zurückgehalten bzw. nicht gesendet |
+| `rt_echo_*` | Echo verfolgt / bestätigt / wiederholt / ausgeblieben | Hop-Echo (`direct.echo`) |
+
+Die Zähler starten nach jedem Neustart und nach `clear stats` wieder bei 0.
 
 ## Bauen
 
@@ -124,6 +147,7 @@ oder aus dem Repo: `pio run -e heltec_v4_repeater_wifi -t upload --upload-port <
 
 ## Changelog
 
+* **1.2.0** – SaarMesh-Routing übernommen (alle Schalter ab Werk aus), Routing-Zähler per MQTT/HA.
 * **1.1.3** – Fix: TCP-CLI antwortete nach dem Login nicht mehr und MQTT brach direkt nach dem Verbinden ab.
   Ursache: `WiFiClient::connected()` (ESP32 Arduino 2.0.x) wertet ein veraltetes `errno` aus. Eigene Prüfung per `MSG_PEEK`.
 * **1.1.2** – Diagnosewerte (längste Schleife, WLAN-Abbrüche + Grund, MQTT-Verbindungen)

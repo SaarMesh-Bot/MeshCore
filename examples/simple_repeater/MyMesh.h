@@ -260,6 +260,13 @@ public:
   void loop();
 
   // SaarMesh: accessors for the WiFi/MQTT extension
+  struct RoutingStats {
+    uint16_t duty_permille;   // sliding 1 h, as seen by the duty guard
+    int level;                // DutyGuard level 0..3
+    uint32_t duty_drop, wg_held, wg_cancel;
+    uint32_t echo_tracked, echo_ok, echo_retry, echo_fail;
+  };
+  void fillRoutingStats(RoutingStats& rs);
   void fillStats(RepeaterStats& stats);
   int getNeighbourCount() const;
   uint32_t getTxAirMillis() const { return getTotalAirTime(); }

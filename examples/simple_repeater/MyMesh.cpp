@@ -1461,6 +1461,19 @@ bool MyMesh::formatRoutingStatsReply(char *reply) {
   return true;
 }
 
+void MyMesh::fillRoutingStats(RoutingStats& rs) {
+  const EchoTracker::Stats& es = echo_tracker.getStats();
+  rs.duty_permille = duty_guard.getDutyPermille();
+  rs.level = (int)duty_guard.getLevel(_prefs.duty_soft, _prefs.duty_hard);
+  rs.duty_drop = n_duty_dropped;
+  rs.wg_held = n_gate_held;
+  rs.wg_cancel = n_gate_cancelled;
+  rs.echo_tracked = es.tracked;
+  rs.echo_ok = es.echoed;
+  rs.echo_retry = es.retried;
+  rs.echo_fail = es.failed;
+}
+
 void MyMesh::formatPacketStatsReply(char *reply) {
   StatsFormatHelper::formatPacketStats(reply, radio_driver, getNumSentFlood(), getNumSentDirect(),
                                        getNumRecvFlood(), getNumRecvDirect());

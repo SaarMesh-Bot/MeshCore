@@ -39,7 +39,7 @@ extern MyMesh the_mesh;
 #ifndef WIFI_EXT_CFG_FILE
   #define WIFI_EXT_CFG_FILE "/wifiext.cfg"
 #endif
-#define WIFI_EXT_VERSION       "1.1.3"
+#define WIFI_EXT_VERSION       "1.2.0"
 #define TCP_LINE_MAX           160
 #define TCP_REPLY_MAX          512
 #define TCP_IDLE_TIMEOUT_MS    (15UL * 60UL * 1000UL)
@@ -468,6 +468,16 @@ static const SensorDef sensors_def[] = {
   { "wifi_disc",   "WLAN-Abbrueche",            NULL,  NULL,              "total_increasing", true,  "mdi:wifi-off", -1 },
   { "wifi_reason", "WLAN-Abbruchgrund",         NULL,  NULL,              NULL,               true,  "mdi:wifi-alert", -1 },
   { "mqtt_conn",   "MQTT-Verbindungen",         NULL,  NULL,              "total_increasing", true,  "mdi:lan-connect", -1 },
+  // SaarMesh routing (stats-routing)
+  { "rt_level",        "Duty-Schutz Stufe",        NULL,  NULL,              "measurement",      false, "mdi:shield-half-full", -1 },
+  { "rt_duty_1h",      "Duty-Schutz Sendeanteil",  "%",   NULL,              "measurement",      true,  "mdi:radio-tower", 1 },
+  { "rt_duty_drop",    "Duty-Schutz verworfen",    NULL,  NULL,              "total_increasing", false, "mdi:delete-clock", -1 },
+  { "rt_wg_held",      "Weakgate zurueckgehalten", NULL,  NULL,              "total_increasing", false, "mdi:timer-sand", -1 },
+  { "rt_wg_cancel",    "Weakgate verzichtet",      NULL,  NULL,              "total_increasing", false, "mdi:cancel", -1 },
+  { "rt_echo_tracked", "Echo verfolgt",            NULL,  NULL,              "total_increasing", true,  "mdi:repeat", -1 },
+  { "rt_echo_ok",      "Echo bestaetigt",          NULL,  NULL,              "total_increasing", true,  "mdi:check-network", -1 },
+  { "rt_echo_retry",   "Echo wiederholt",          NULL,  NULL,              "total_increasing", true,  "mdi:repeat-once", -1 },
+  { "rt_echo_fail",    "Echo ausgeblieben",        NULL,  NULL,              "total_increasing", true,  "mdi:close-network", -1 },
   { "err_flags",   "Fehlerflags",               NULL,  NULL,              NULL,               true,  "mdi:alert", -1 },
   { "ip",          "IP-Adresse",                NULL,  NULL,              NULL,               true,  "mdi:ip-network", -1 },
   { "firmware",    "Firmware",                  NULL,  NULL,              NULL,               true,  "mdi:chip", -1 },
@@ -783,7 +793,7 @@ static void publishState() {
   escapeJson(name, sizeof(name), the_mesh.getNodeName());
 
   Rates rt = ratesLastHour();
-  char payload[1200];
+  char payload[1600];
   snprintf(payload, sizeof(payload),
     "{\"loop_max_ms\":%lu,\"wifi_disc\":%lu,\"wifi_reason\":%u,\"mqtt_conn\":%lu,"
     "\"rx_util_1h\":%.3f,\"recv_rate\":%.2f,\"ntp_ok\":%s,\"name\":\"%s\",\"batt_mv\":%u,\"batt_v\":%.3f,\"batt_pct\":%d,\"noise_floor\":%d,\"last_rssi\":%d,"
@@ -801,6 +811,21 @@ static void publishState() {
     (unsigned long)st.total_rx_air_time_secs, (unsigned long)st.total_up_time_secs, temp_s,
     (int)WiFi.RSSI(), (unsigned)ESP.getFreeHeap(), st.err_events,
     WiFi.localIP().toString().c_str(), fw);
+
+  // SaarMesh routing counters: replace the closing brace and append
+  {
+    MyMesh::RoutingStats rs;
+    the_mesh.fillRoutingStats(rs);
+    size_t pl = strlen(payload);
+    if (pl > 1 && payload[pl - 1] == '}') {
+      snprintf(payload + pl - 1, sizeof(payload) - (pl - 1),
+        ",\"rt_level\":%d,\"rt_duty_1h\":%u.%u,\"rt_duty_drop\":%lu,\"rt_wg_held\":%lu,\"rt_wg_cancel\":%lu,"
+        "\"rt_echo_tracked\":%lu,\"rt_echo_ok\":%lu,\"rt_echo_retry\":%lu,\"rt_echo_fail\":%lu}",
+        rs.level, (unsigned)(rs.duty_permille / 10), (unsigned)(rs.duty_permille % 10),
+        (unsigned long)rs.duty_drop, (unsigned long)rs.wg_held, (unsigned long)rs.wg_cancel,
+        (unsigned long)rs.echo_tracked, (unsigned long)rs.echo_ok, (unsigned long)rs.echo_retry, (unsigned long)rs.echo_fail);
+    }
+  }
 
   char t[96];
   topic(t, sizeof(t), "state");

@@ -147,6 +147,7 @@ oder aus dem Repo: `pio run -e heltec_v4_repeater_wifi -t upload --upload-port <
 
 ## Changelog
 
+* **1.2.1** – `links` in der TCP-CLI zeigt die ganze Tabelle (vorher keine Ausgabe, sie ging nur an USB).
 * **1.2.0** – SaarMesh-Routing übernommen (alle Schalter ab Werk aus), Routing-Zähler per MQTT/HA.
 * **1.1.3** – Fix: TCP-CLI antwortete nach dem Login nicht mehr und MQTT brach direkt nach dem Verbinden ab.
   Ursache: `WiFiClient::connected()` (ESP32 Arduino 2.0.x) wertet ein veraltetes `errno` aus. Eigene Prüfung per `MSG_PEEK`.

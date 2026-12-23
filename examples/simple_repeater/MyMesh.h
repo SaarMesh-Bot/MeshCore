@@ -267,6 +267,7 @@ public:
     uint32_t echo_tracked, echo_ok, echo_retry, echo_fail;
   };
   void fillRoutingStats(RoutingStats& rs);
+  void formatLinks(char* buf, size_t sz) { link_table.format(buf, sz, millis()); }
   void fillStats(RepeaterStats& stats);
   int getNeighbourCount() const;
   uint32_t getTxAirMillis() const { return getTotalAirTime(); }

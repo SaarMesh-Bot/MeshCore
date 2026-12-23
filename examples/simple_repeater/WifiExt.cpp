@@ -39,7 +39,7 @@ extern MyMesh the_mesh;
 #ifndef WIFI_EXT_CFG_FILE
   #define WIFI_EXT_CFG_FILE "/wifiext.cfg"
 #endif
-#define WIFI_EXT_VERSION       "1.2.0"
+#define WIFI_EXT_VERSION       "1.2.1"
 #define TCP_LINE_MAX           160
 #define TCP_REPLY_MAX          512
 #define TCP_IDLE_TIMEOUT_MS    (15UL * 60UL * 1000UL)
@@ -363,6 +363,22 @@ static void tcpHandleLine(char* line) {
     tcp_client.print("Tschuess.\r\n");
     tcp_client.stop();
     tcp_authed = false;
+    return;
+  }
+  if (strcmp(line, "links") == 0) {
+    // the CLI prints the full table to Serial only (sender_timestamp 0), so render it here for TCP
+    static char lb[LinkTable::MAX_LINKS * 40];
+    the_mesh.formatLinks(lb, sizeof(lb));
+    tcp_client.print("  hash snr n_in echo n_out dir cost\r\n");
+    if (lb[0] == 0) tcp_client.print("  (none)\r\n");
+    for (char* p = lb; *p; ) {
+      char* e = strchr(p, '\n');
+      if (e) *e = 0;
+      if (*p) { tcp_client.print("  "); tcp_client.print(p); tcp_client.print("\r\n"); }
+      if (!e) break;
+      p = e + 1;
+    }
+    tcpPrompt();
     return;
   }
   if (line[0]) {
